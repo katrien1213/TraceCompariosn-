@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Swing Analysis Gallery</title>
+    
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
+
+    <style>
+        :root {
+            --bg-color: #0b0b0b;
+            --card-bg: #121212;
+            --header-bg: #161616;
+            --text-color: #e0e0e0;
+            --text-muted: #666;
+            --accent-color: #4a9eff;
+            --border-color: #222;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            font-family: 'Inter', sans-serif;
+            text-align: left;
+            overflow-y: scroll;
+        }
+
+        header {
+            padding: 12px 30px;
+            background-color: var(--header-bg);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+
+        h1 { margin: 0; font-weight: 300; font-size: 1.1rem; letter-spacing: 0.5px; opacity: 0.9; }
+
+        .controls { display: flex; gap: 10px; }
+
+        .file-upload-label, button {
+            background-color: transparent;
+            color: var(--text-color);
+            padding: 6px 14px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: 500;
+            border: 1px solid var(--border-color);
+            transition: all 0.2s ease;
+            display: flex;
+            align-items: center;
+        }
+
+        .file-upload-label:hover, button:hover { background-color: #222; border-color: #444; }
+        .file-upload-input { display: none; }
+        .clear-btn:hover { background-color: #2a0f0f; color: #ff6b6b; border-color: #5a2a2a; }
+
+        #main-content { padding: 25px; max-width: 1900px; margin: 0 auto; }
+
+        #gallery {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+            gap: 16px;
+        }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column; 
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        .card:hover { 
+            transform: translateY(-2px); 
+            box-shadow: 0 6px 15px rgba(0,0,0,0.4); 
+            border-color: #333; 
+        }
+
+        .card-header {
+            padding: 8px 10px;
+            font-size: 0.7rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            background: #0e0e0e;
+            border-bottom: 1px solid var(--border-color);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .canvas-container { 
+            width: 100%; 
+            aspect-ratio: 1 / 0.85; 
+            position: relative; 
+            background: linear-gradient(to bottom, #111, #0d0d0d);
+            border-bottom: 1px solid var(--border-color);
+            cursor: grab;
+        }
+        .canvas-container:active { cursor: grabbing; }
+
+        .stats-panel {
+            padding: 10px 12px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 6px 12px;
+            background: #101010;
+        }
+
+        .stat-item { display: flex; flex-direction: column; }
+
+        .stat-label {
+            font-size: 0.6rem;
+            color: #555;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+
+        .stat-value {
+            font-size: 0.8rem;
+            font-weight: 500;
+            color: #ccc;
+            font-family: 'Inter', monospace;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .stat-unit { font-size: 0.65rem; color: #444; }
+
+        .highlight .stat-value { color: var(--accent-color); }
+        .full-width { grid-column: 1 / -1; margin-top: 4px; padding-top: 6px; border-top: 1px solid #1a1a1a; }
+
+    </style>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <header>
+        <h1>Swing Analysis</h1>
+        <div class="controls">
+            <label class="file-upload-label">
+                <input type="file" id="fileInput" class="file-upload-input" multiple accept=".obj">
+                <span>+ Load</span>
+            </label>
+            <button id="clearBtn" class="clear-btn">Clear</button>
+        </div>
+    </header>
+    
+    <div id="main-content">
+        <div id="gallery"></div>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        const fileInput = document.getElementById('fileInput');
+        const clearBtn = document.getElementById('clearBtn');
+        const gallery = document.getElementById('gallery');
+
+        fileInput.addEventListener('change', handleFiles);
+        clearBtn.addEventListener('click', () => { gallery.innerHTML = ''; });
+
+        function handleFiles(event) {
+            const files = event.target.files;
+            for (const file of files) {
+                createViewerCard(file);
+            }
+            fileInput.value = ''; 
+        }
+
+        function createViewerCard(file) {
+            const card = document.createElement('div');
+            card.className = 'card';
+
+            const header = document.createElement('div');
+            header.className = 'card-header';
+            header.textContent = file.name;
+            header.title = file.name; 
+
+            const container = document.createElement('div');
+            container.className = 'canvas-container';
+
+            const statsPanel = document.createElement('div');
+            statsPanel.className = 'stats-panel';
+            statsPanel.innerHTML = `
+                <div class="stat-item highlight">
+                    <span class="stat-label">Max Speed</span>
+                    <span class="stat-value" id="val-max-speed">-- <span class="stat-unit">m/s</span></span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Avg Speed</span>
+                    <span class="stat-value" id="val-avg-speed">-- <span class="stat-unit">m/s</span></span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Length</span>
+                    <span class="stat-value" id="val-length">-- <span class="stat-unit">m</span></span>
+                </div>
+                <div class="stat-item">
+                    <span class="stat-label">Time</span>
+                    <span class="stat-value" id="val-duration">-- <span class="stat-unit">s</span></span>
+                </div>
+                 <div class="stat-item full-width">
+                    <span class="stat-label">Swept Surface</span>
+                    <span class="stat-value" id="val-surface">-- <span class="stat-unit">cm²</span></span>
+                </div>
+            `;
+
+            card.appendChild(header);
+            card.appendChild(container);
+            card.appendChild(statsPanel);
+            gallery.appendChild(card);
+
+            // --- Three.js Setup ---
+            const scene = new THREE.Scene();
+            scene.background = null; 
+
+            const camera = new THREE.PerspectiveCamera(40, 1, 0.01, 100);
+            camera.position.set(0, 0, 1.3);
+
+            const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(200, 200); 
+            // Enable color correctness
+            renderer.outputColorSpace = THREE.SRGBColorSpace;
+            container.appendChild(renderer.domElement);
+
+            const controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.autoRotate = true;
+            controls.autoRotateSpeed = 1.5;
+            controls.enableZoom = true; 
+            controls.zoomSpeed = 1.2;
+
+            // --- IMPROVED LIGHTING SETUP ---
+            
+            // 1. Hemisphere Light (Soft Gradient - Sky vs Ground)
+            // SkyColor (dark grey blue), GroundColor (black), Intensity
+            const hemiLight = new THREE.HemisphereLight(0x444455, 0x000000, 0.6);
+            scene.add(hemiLight);
+
+            // 2. Key Light (Main Source - Warm White)
+            const keyLight = new THREE.DirectionalLight(0xfff0dd, 2.5);
+            keyLight.position.set(3, 5, 4);
+            scene.add(keyLight);
+
+            // 3. Fill Light (Soft - Cool Blue)
+            // Fills the shadows on the left side
+            const fillLight = new THREE.DirectionalLight(0x4a9eff, 0.8);
+            fillLight.position.set(-3, 1, 2);
+            scene.add(fillLight);
+
+            // 4. Rim Light (Back Light - Sharp Accent)
+            // Creates a glowing edge around the model
+            const rimLight = new THREE.DirectionalLight(0x4a9eff, 2.0);
+            rimLight.position.set(0, 5, -5);
+            scene.add(rimLight);
+
+            // Animation Variables
+            let replayBall = null;
+            let pathPoints = [];
+            let animationTime = 0;
+            const animationSpeed = 0.5;
+
+            // Load Model
+            const loader = new OBJLoader();
+            const objectUrl = URL.createObjectURL(file);
+
+            loader.load(objectUrl, (object) => {
+                
+                // --- IMPROVED MATERIAL ---
+                const material = new THREE.MeshStandardMaterial({ 
+                    color: 0xffffff,
+                    vertexColors: true, 
+                    // Lower roughness = shinier (better reflection of lights)
+                    roughness: 0.2, 
+                    // Metalness adds "premium" look
+                    metalness: 0.4 
+                });
+
+                let geometry = null;
+
+                object.traverse((child) => {
+                    if (child.isMesh) {
+                        child.material = material;
+                        geometry = child.geometry;
+                        geometry.computeBoundingBox();
+                        geometry.center(); 
+                        pathPoints = extractPathFromGeometry(geometry, 12);
+                    }
+                });
+
+                scene.add(object);
+
+                // Stats
+                if (geometry && pathPoints.length > 1) {
+                    const stats = calculateSwingMetrics(geometry, pathPoints);
+                    const setTxt = (id, val) => {
+                        const el = statsPanel.querySelector(id);
+                        if(el) el.innerHTML = val;
+                    };
+                    setTxt('#val-max-speed', `${stats.maxSpeed} <span class="stat-unit">m/s</span>`);
+                    setTxt('#val-avg-speed', `${stats.avgSpeed} <span class="stat-unit">m/s</span>`);
+                    setTxt('#val-length', `${stats.totalLength} <span class="stat-unit">m</span>`);
+                    setTxt('#val-duration', `${stats.duration} <span class="stat-unit">s</span>`);
+                    setTxt('#val-surface', `${stats.surfaceArea} <span class="stat-unit">cm²</span>`);
+                }
+
+                // Ghost Ball
+                if (pathPoints.length > 0) {
+                    const ballGeo = new THREE.SphereGeometry(0.04, 32, 32); // Higher segment count for smoothness
+                    const ballMat = new THREE.MeshStandardMaterial({ 
+                        color: 0x4a9eff,
+                        roughness: 0.1,
+                        metalness: 0.1
+                    }); 
+                    replayBall = new THREE.Mesh(ballGeo, ballMat);
+                    scene.add(replayBall);
+                }
+
+            }, undefined, (err) => { console.error(err); });
+
+            // Animation Loop
+            const clock = new THREE.Clock();
+
+            function animate() {
+                if(!document.body.contains(card)) return;
+                requestAnimationFrame(animate);
+                
+                const delta = clock.getDelta();
+                controls.update();
+
+                if (replayBall && pathPoints.length > 1) {
+                    animationTime += delta * animationSpeed;
+                    let t = animationTime % 1.0; 
+                    const maxIndex = pathPoints.length - 1;
+                    const floatIndex = t * maxIndex;
+                    const index = Math.floor(floatIndex);
+                    const nextIndex = Math.min(index + 1, maxIndex);
+                    const interpolation = floatIndex - index;
+
+                    const p1 = pathPoints[index];
+                    const p2 = pathPoints[nextIndex];
+                    if(p1 && p2) replayBall.position.lerpVectors(p1, p2, interpolation);
+                }
+
+                renderer.render(scene, camera);
+            }
+            animate();
+
+            // Resize Observer
+            const resizeObserver = new ResizeObserver(() => {
+                const newW = container.clientWidth;
+                const newH = container.clientHeight;
+                if(newH === 0) return;
+                camera.aspect = newW / newH;
+                camera.updateProjectionMatrix();
+                renderer.setSize(newW, newH);
+            });
+            resizeObserver.observe(container);
+        }
+
+        function extractPathFromGeometry(geometry, segmentsPerRing) {
+            const positions = geometry.attributes.position.array;
+            const centers = [];
+            const stride = segmentsPerRing * 3; 
+            for (let i = 0; i < positions.length; i += stride) {
+                let avgX = 0, avgY = 0, avgZ = 0;
+                let count = 0;
+                for (let j = 0; j < segmentsPerRing; j++) {
+                    const idx = i + (j * 3);
+                    if (idx + 2 < positions.length) {
+                        avgX += positions[idx];
+                        avgY += positions[idx+1];
+                        avgZ += positions[idx+2];
+                        count++;
+                    }
+                }
+                if (count > 0) centers.push(new THREE.Vector3(avgX / count, avgY / count, avgZ / count));
+            }
+            return centers;
+        }
+
+        function calculateSwingMetrics(geometry, pathPoints) {
+            const FPS = 60; 
+            const dt = 1 / FPS;
+            let totalLength = 0;
+            let maxSpeed = 0;
+            for(let i = 0; i < pathPoints.length - 1; i++) {
+                const dist = pathPoints[i].distanceTo(pathPoints[i+1]);
+                totalLength += dist;
+                const speed = dist / dt;
+                if (speed > maxSpeed) maxSpeed = speed;
+            }
+            const duration = pathPoints.length * dt;
+            const avgSpeed = duration > 0 ? totalLength / duration : 0;
+            let surfaceArea = 0;
+            const pos = geometry.attributes.position;
+            const vA = new THREE.Vector3();
+            const vB = new THREE.Vector3();
+            const vC = new THREE.Vector3();
+            for ( let i = 0; i < pos.count; i += 3 ) {
+                vA.fromBufferAttribute( pos, i + 0 );
+                vB.fromBufferAttribute( pos, i + 1 );
+                vC.fromBufferAttribute( pos, i + 2 );
+                const edge1 = new THREE.Vector3().subVectors(vB, vA);
+                const edge2 = new THREE.Vector3().subVectors(vC, vA);
+                const cross = new THREE.Vector3().crossVectors(edge1, edge2);
+                surfaceArea += cross.length() * 0.5;
+            }
+            return {
+                maxSpeed: maxSpeed.toFixed(1),
+                avgSpeed: avgSpeed.toFixed(1),
+                totalLength: totalLength.toFixed(2),
+                duration: duration.toFixed(2),
+                surfaceArea: (surfaceArea * 10000).toFixed(0) 
+            };
+        }
+    </script>
+</body>
+</html>
